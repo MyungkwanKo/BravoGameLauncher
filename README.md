@@ -16,6 +16,23 @@
 | 런처 스타터 (`launcher.json`, 런처 ZIP) | `http://bravo-build.omnicraftlabs.co.kr/launcher/` | `Run_GWLauncher/Program.cs`, Jenkins `DOWNLOAD_BASE_URL` |
 
 ---
+## 🆕 v32 변경 사항 요약 (#PJTGW-3944)
+
+### ✅ 버전
+- 런처 버전 **v32 (예정)** — 배포 시 `LauncherVersionInfo.Version`을 32로 올린다. (코드 버전은 아직 31)
+
+### ✅ Engine 탭 — 엔진 버전 하드코딩(UE5.6) 제거, 버전별 설치 (#PJTGW-3944)
+- **증상**: UE5.8 Installed Build가 `latest.json`(`engineVersion=UE5.8`)으로 배포돼도 런처가 UE5.6 고정값과 비교해 최신 정보를 `null` 처리 → 업데이트 대상으로 인식하지 못했다. (`[WARN] latest.json engineVersion(UE5.8) ≠ 선택 버전(UE5.6)`)
+- `InstalledBuildServices.GetLatestAsync`는 더 이상 `engineVersion` 불일치로 `null`을 반환하지 않고 **서버 `latest.json` 값을 그대로 신뢰**한다. (시그니처에서 `engineVersion` 인자 제거)
+- 로컬 설치 경로를 **`{BasePath}\GW_Engine\{latest.engineVersion}`** 으로 버전별 분리 — UE5.6/UE5.8 폴더가 공존하며 다른 버전 폴더는 건드리지 않는다.
+- `_engineVersion`("UE5.6")은 **기본/fallback 용도**로만 남는다. 실제 경로는 활성 버전(`_activeEngineVersion`)을 쓰며, 서버 조회 실패·`engineVersion` 비어 있음·경로로 쓸 수 없는 문자 포함 시 **기존 활성 버전을 유지**한다. 버전이 바뀌면 로그에 `[INFO] 엔진 버전 전환: A → B`를 남긴다.
+- UnrealEditor 실행 경로(`_gwEditorEditorExePath`)도 활성 버전 InstallRoot 기준으로 함께 갱신한다.
+- ⚠️ **주의**
+  - 서버 `latest.json`이 UE5.8이 되면 **모든 사용자 런처가 5.8 설치를 안내**한다. 안정화 전 테스트 빌드가 `latest.json`을 덮어쓰지 않게 하는 장치(InstalledBuild 쪽 파라미터)는 별도 과제.
+  - 서버에서 이전 버전(5.6)으로 되돌아가는 선택 기능은 없다. 이전 버전 폴더는 디스크에 남지만 런처는 서버 최신 버전만 사용한다.
+  - 이전 버전 폴더(예: `GW_Engine\UE5.6`)는 자동 삭제하지 않는다(용량 주의). `CleanupOldEngineZips`는 현재 InstallRoot 안의 구 zip만 정리한다.
+
+---
 ## 🆕 v30 변경 사항 요약
 
 ### ✅ 버전
@@ -161,7 +178,7 @@
 
 ### ✅ Engine 탭 — Installed Build 배포 경로 (flat)
 - 서버 루트: **`http://bravo-build.omnicraftlabs.co.kr/installed/`** (엔진 버전 중간 폴더 없음)
-- **latest.json**: `{루트}/latest.json` — JSON `engineVersion` 필드로 런처 선택 버전과 일치 여부 확인
+- **latest.json**: `{루트}/latest.json` — JSON `engineVersion` 필드를 로컬 설치 폴더(`GW_Engine\{engineVersion}`) 결정에 사용 (v32부터 런처 고정 버전과의 일치 검사 없음, #PJTGW-3944)
 - **Engine ZIP**: `{루트}/{zip.fileName}` — 예: `/installed/UE5.6_6661_40.zip`
 - `latest.json`의 `zip.url`이 구 경로(`/installed/{버전}/...`)이면 런처가 flat URL로 자동 보정
 
@@ -508,9 +525,9 @@ GWLauncher는 좌측 탭 메뉴 기반으로 기능을 제공합니다.
 
 ### 🔸 Engine 탭
 - Installed Build(Unreal Engine) 다운로드 및 설치
-- 서버 **`/installed/latest.json`** (flat, 엔진 버전 폴더 없음) 기반 최신 빌드 정보 표시 — JSON `engineVersion`과 UI 선택 버전 일치 시 사용
-- Engine ZIP: **`/installed/{fileName}`** (예: `UE5.6_6661_40.zip`)
-- 설치 경로: `{BasePath}\GW_Engine\{엔진버전}` (BasePath 변경 가능)
+- 서버 **`/installed/latest.json`** (flat, 엔진 버전 폴더 없음) 기반 최신 빌드 정보 표시 — JSON `engineVersion`을 그대로 사용(고정 버전과 불일치해도 무시하지 않음, v32)
+- Engine ZIP: **`/installed/{fileName}`** (예: `UE5.6_6661_40.zip`, `UE5.8_xxxxx_N.zip`)
+- 설치 경로: `{BasePath}\GW_Engine\{latest.json의 engineVersion}` — 버전별 폴더 분리·공존 (BasePath 변경 가능). 서버 조회 실패 시 기존 활성 버전(기본 UE5.6) 유지
 - **다운로드**: ZIP만 다운로드 (진행률 + **받은 용량/총 용량** 표시 v17, SHA256 검증)
 - **다운로드 + 설치**: 다운로드 후 압축 해제하여 `Engine` 폴더만 적용
 - 로컬 `installed_build.meta.json`으로 설치 상태·업데이트 필요 여부 표시
@@ -710,7 +727,7 @@ GWServer.exe -port=7778 -MapBaseId=10111 -log -LogCmds="LogGW Verbose"
 #### ✔ AppSettings.cs
 - 캐시 경로 저장  
 - 최근 실행한 ZIP 기록 저장  
-- Engine 탭: Installed Build 기본 경로(`InstalledBuildBasePath`) 저장 (엔진 버전은 UE5.6 고정)
+- Engine 탭: Installed Build 기본 경로(`InstalledBuildBasePath`) 저장 (엔진 버전은 서버 `latest.json`의 `engineVersion` 기준, 기본/fallback UE5.6 — v32)
 
 #### ✔ LauncherVersionInfo.cs
 - 런처 버전 정보 (정수 기반 버전: v1, v2, v3...)  
@@ -914,6 +931,7 @@ Run_GWLauncher는 이 파일을 기준으로 업데이트 수행.
 
 | 버전 | 날짜 | 변경 요약 |
 |------|------|-----------|
+| v32 | 2026-12-03 | Engine: **엔진 버전 UE5.6 하드코딩 제거** (#PJTGW-3944) — `latest.json` `engineVersion` 불일치 시 최신 정보를 `null` 처리해 UE5.8 배포가 인식되지 않던 문제 수정. 서버 값을 신뢰하고 설치 경로를 `GW_Engine\{engineVersion}`로 버전별 분리(공존), 서버 조회 실패·비정상 값이면 기존 활성 버전(기본 UE5.6) 유지, UnrealEditor 경로도 활성 버전 기준 동기화 (배포 시 `LauncherVersionInfo.Version` 32로 상향 필요) |
 | v31 | 2026-11-17 | GameStarter: 클라이언트/DS 실행 옵션 입력을 **팝업(`LaunchArgsWindow`)** 방식으로 변경 — 메인 화면의 옵션 텍스트 박스 제거, `실행 옵션 설정`·`Reset` 버튼으로 통합(Reset은 클라=빈 값, DS=기본값 복원). 팝업은 멀티라인 3줄 표시·자동 줄바꿈, 확인=저장/닫기=미저장, 입력값 가공 없이 그대로 사용(빈 값 허용, DS 빈 값이면 인자 없이 실행) |
 | v30 | 2026-08-28 | GameStarter: **크래시 로그 Slack 자동 전송** 버튼 추가 (#PJTGW-3099) — 선택 빌드의 `unpacked\GW\Saved\Crashes` 를 zip 압축 후 사내 릴레이(`CrashRelay`, 빌드 머신)로 업로드하면 릴레이가 Slack 채널에 파일+메시지 게시(봇 토큰은 서버에만 존재). 크래시 상황 입력 창(최대 100자, 미입력 시 확인 비활성, 취소 시 압축 안 함), 폴더 없음/용량 초과 가드, `CrashReport.txt` 동봉, 임시 zip 7일 자동 정리, 릴레이 실패 시 클립보드+딥링크 수동 폴백; `GameBuildLauncher.GetBuildDir`/`GetClientUnpackDir` public 헬퍼로 경로 규칙 공유 |
 | v29 | 2026-07-30 | 협업부서용 Coop 런처(`Coop/CoopLauncher`, `publish-coop-launcher.ps1`) 삭제 — 현재 미사용, 필요 시 향후 별도 런처로 재제작 예정 |

@@ -47,7 +47,11 @@ namespace BravoGameLauncherGui
         public static string InstalledBuildLatestJsonUrl =>
             $"{DownloadHostRouter.MasterInstalledBaseUrl}/latest.json";
 
-        public static async Task<InstalledBuildLatest?> GetLatestAsync(string engineVersion, Action<string> log)
+        /// <summary>
+        /// 서버 latest.json 조회. engineVersion 은 서버 값을 그대로 신뢰한다(버전 불일치로 null 반환하지 않음).
+        /// 로컬 설치 경로는 호출 측에서 반환된 engineVersion 기준으로 버전별 분리한다.
+        /// </summary>
+        public static async Task<InstalledBuildLatest?> GetLatestAsync(Action<string> log)
         {
             string url = InstalledBuildLatestJsonUrl;
             log($"[INFO] latest.json 요청: {url}");
@@ -70,15 +74,7 @@ namespace BravoGameLauncherGui
                 return null;
             }
 
-            string requested = engineVersion?.Trim() ?? "";
-            string actual = model.engineVersion?.Trim() ?? "";
-            if (!string.IsNullOrWhiteSpace(requested) &&
-                !string.IsNullOrWhiteSpace(actual) &&
-                !string.Equals(actual, requested, StringComparison.OrdinalIgnoreCase))
-            {
-                log($"[WARN] latest.json engineVersion({actual}) ≠ 선택 버전({requested})");
-                return null;
-            }
+            log($"[INFO] 서버 최신 엔진: {model.engineVersion} / {model.label}");
 
             string jsonZipUrl = model.zip?.url ?? "";
             string resolvedZipUrl = ResolveInstalledBuildZipUrl(model);

@@ -154,6 +154,8 @@
 | 메서드 | 기능 |
 |--------|------|
 | `GetInstallRoot(basePath, ueVersion)` | BasePath 아래 GW_Engine\{ueVersion} 경로 계산. (이미 GW_Engine이면 그대로 사용) |
+| `UpdateActiveEngineVersion(latest)` | 서버 latest.json의 engineVersion을 경로용으로 검증해 활성 버전(`_activeEngineVersion`)에 반영. 비었거나 경로 부적합이면 기존 값 유지 (#PJTGW-3944) |
+| `ApplyActiveInstallRoot()` | 활성 버전 기준 InstallRoot를 `TbEngineInstallRoot`·Editor exe 경로에 반영하고 반환 (#PJTGW-3944) |
 | `ApplyEngineBasePathToUi(string basePath)` | BasePath·InstallRoot 텍스트박스에 표시. |
 | `BtnEngineRefresh_Click` | Engine 탭 상태 수동 갱신. `RefreshEngineStatusAsync()` 호출. |
 | `BtnEngineDownload_Click` | 엔진 zip 다운로드만 수행. `DownloadInstalledBuildAsync(installAfterDownload: false)`. |

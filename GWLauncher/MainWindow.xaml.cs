@@ -2271,8 +2271,36 @@ namespace BravoGameLauncherGui
             e.Handled = true;
         }
 
-        // Engine(Installed Build) 버전 — 변경이 거의 없어 드롭다운 없이 UE5.6 고정 사용
+        // Engine(Installed Build) 기본 버전 — 서버 latest.json 의 engineVersion 을 확인하기 전/실패 시 fallback 으로만 사용.
+        // 실제 설치 경로(GW_Engine\{버전})는 서버 latest.json 의 engineVersion 기준(_activeEngineVersion)으로 버전별 분리한다.
         private readonly string _engineVersion = "UE5.6";
+        private string _activeEngineVersion = "UE5.6";
+
+        /// <summary>latest.json 의 engineVersion 을 경로용으로 검증해 활성 버전으로 반영 (비었거나 경로 부적합 시 기존 값 유지).</summary>
+        private void UpdateActiveEngineVersion(InstalledBuildLatest? latest)
+        {
+            string v = latest?.engineVersion?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(v) || v.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || v == "." || v == "..")
+            {
+                if (!string.IsNullOrWhiteSpace(v))
+                    AppendSharedLog($"[WARN] latest.json engineVersion 값이 경로로 부적합하여 무시: {v}");
+                return;
+            }
+
+            if (!string.Equals(v, _activeEngineVersion, StringComparison.OrdinalIgnoreCase))
+                AppendSharedLog($"[INFO] 엔진 버전 전환: {_activeEngineVersion} → {v}");
+            _activeEngineVersion = v;
+        }
+
+        /// <summary>활성 버전 기준 InstallRoot 를 UI(및 Editor 경로)에 반영하고 반환.</summary>
+        private string ApplyActiveInstallRoot()
+        {
+            string installRoot = GetInstallRoot(TbEngineBasePath.Text, _activeEngineVersion);
+            TbEngineInstallRoot.Text = installRoot;
+            if (_gwEditorEditorExePath != null)
+                _gwEditorEditorExePath = Path.Combine(installRoot, "Engine", "Binaries", "Win64", "UnrealEditor.exe");
+            return installRoot;
+        }
 
         // Engine 탭 상태
         private InstalledBuildLatest? _engineLatest;
@@ -2299,7 +2327,7 @@ namespace BravoGameLauncherGui
         private void ApplyEngineBasePathToUi(string basePath)
         {
             TbEngineBasePath.Text = basePath;
-            TbEngineInstallRoot.Text = GetInstallRoot(basePath, _engineVersion);
+            TbEngineInstallRoot.Text = GetInstallRoot(basePath, _activeEngineVersion);
         }
 
         private async void BtnEngineRefresh_Click(object sender, RoutedEventArgs e)
@@ -2321,13 +2349,12 @@ namespace BravoGameLauncherGui
                 TxtEngineProgress.Text = "상태 확인 중...";
                 BtnEngineDownloadInstall.IsEnabled = false;
 
-                string basePath = TbEngineBasePath.Text;
-                string installRoot = GetInstallRoot(basePath, _engineVersion);
+                // 서버 latest.json → 서버 engineVersion 기준으로 로컬 설치 경로(GW_Engine\{버전}) 결정
+                _engineLatest = await InstalledBuildServices.GetLatestAsync(AppendSharedLog);
+                UpdateActiveEngineVersion(_engineLatest);
 
+                string installRoot = ApplyActiveInstallRoot();
                 Directory.CreateDirectory(installRoot);
-
-                // 서버 latest.json
-                _engineLatest = await InstalledBuildServices.GetLatestAsync(_engineVersion, AppendSharedLog);
 
                 // 로컬 meta
                 _engineLocalMeta = InstalledBuildServices.TryLoadLocalMeta(installRoot);
@@ -2378,7 +2405,7 @@ namespace BravoGameLauncherGui
             try
             {
                 if (_engineLatest == null)
-                    _engineLatest = await InstalledBuildServices.GetLatestAsync(_engineVersion, AppendSharedLog);
+                    _engineLatest = await InstalledBuildServices.GetLatestAsync(AppendSharedLog);
 
                 if (_engineLatest == null)
                 {
@@ -2386,8 +2413,9 @@ namespace BravoGameLauncherGui
                     return;
                 }
 
-                string basePath = TbEngineBasePath.Text;
-                string installRoot = GetInstallRoot(basePath, _engineVersion);
+                // 서버 engineVersion 기준 버전별 폴더에 설치 (타 버전 폴더는 건드리지 않음)
+                UpdateActiveEngineVersion(_engineLatest);
+                string installRoot = ApplyActiveInstallRoot();
                 Directory.CreateDirectory(installRoot);
 
                 // zip 저장 위치: InstallRoot\{label}.zip
