@@ -2273,8 +2273,8 @@ namespace BravoGameLauncherGui
 
         // Engine(Installed Build) 기본 버전 — 서버 latest.json 의 engineVersion 을 확인하기 전/실패 시 fallback 으로만 사용.
         // 실제 설치 경로(GW_Engine\{버전})는 서버 latest.json 의 engineVersion 기준(_activeEngineVersion)으로 버전별 분리한다.
-        private readonly string _engineVersion = "UE5.6";
-        private string _activeEngineVersion = "UE5.6";
+        private const string DefaultEngineVersion = "UE5.6";
+        private string _activeEngineVersion = DefaultEngineVersion;
 
         /// <summary>latest.json 의 engineVersion 을 경로용으로 검증해 활성 버전으로 반영 (비었거나 경로 부적합 시 기존 값 유지).</summary>
         private void UpdateActiveEngineVersion(InstalledBuildLatest? latest)

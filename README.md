@@ -25,7 +25,7 @@
 - **증상**: UE5.8 Installed Build가 `latest.json`(`engineVersion=UE5.8`)으로 배포돼도 런처가 UE5.6 고정값과 비교해 최신 정보를 `null` 처리 → 업데이트 대상으로 인식하지 못했다. (`[WARN] latest.json engineVersion(UE5.8) ≠ 선택 버전(UE5.6)`)
 - `InstalledBuildServices.GetLatestAsync`는 더 이상 `engineVersion` 불일치로 `null`을 반환하지 않고 **서버 `latest.json` 값을 그대로 신뢰**한다. (시그니처에서 `engineVersion` 인자 제거)
 - 로컬 설치 경로를 **`{BasePath}\GW_Engine\{latest.engineVersion}`** 으로 버전별 분리 — UE5.6/UE5.8 폴더가 공존하며 다른 버전 폴더는 건드리지 않는다.
-- `_engineVersion`("UE5.6")은 **기본/fallback 용도**로만 남는다. 실제 경로는 활성 버전(`_activeEngineVersion`)을 쓰며, 서버 조회 실패·`engineVersion` 비어 있음·경로로 쓸 수 없는 문자 포함 시 **기존 활성 버전을 유지**한다. 버전이 바뀌면 로그에 `[INFO] 엔진 버전 전환: A → B`를 남긴다.
+- 기존 `_engineVersion` 필드는 `DefaultEngineVersion` 상수("UE5.6", **기본/fallback 용도**)로 대체했다. 실제 경로는 활성 버전(`_activeEngineVersion`)을 쓰며, 서버 조회 실패·`engineVersion` 비어 있음·경로로 쓸 수 없는 문자 포함 시 **기존 활성 버전을 유지**한다. 버전이 바뀌면 로그에 `[INFO] 엔진 버전 전환: A → B`를 남긴다.
 - UnrealEditor 실행 경로(`_gwEditorEditorExePath`)도 활성 버전 InstallRoot 기준으로 함께 갱신한다.
 - ⚠️ **주의**
   - 서버 `latest.json`이 UE5.8이 되면 **모든 사용자 런처가 5.8 설치를 안내**한다. 안정화 전 테스트 빌드가 `latest.json`을 덮어쓰지 않게 하는 장치(InstalledBuild 쪽 파라미터)는 별도 과제.

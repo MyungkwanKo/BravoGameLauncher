@@ -167,7 +167,7 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
-                            <!-- UE 버전은 변경이 거의 없어 드롭다운 없이 UE5.6으로 고정 사용(코드비하인드 _engineVersion 상수값) -->
+                            <!-- UE 버전은 드롭다운 없이 서버 latest.json 의 engineVersion 기준으로 자동 결정(코드비하인드 _activeEngineVersion, 기본/fallback UE5.6) -->
 
                             <!-- 설치 경로 (필수: 기본 설치 경로 변경) -->
                             <GroupBox Header="설치 경로" Grid.Row="0" Margin="0,0,0,8">
