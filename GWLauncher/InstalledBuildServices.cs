@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace BravoGameLauncherGui
@@ -131,8 +132,9 @@ namespace BravoGameLauncherGui
         }
 
         /// <param name="progress">(퍼센트, 받은 바이트, 총 바이트 추정). 총 크기를 모르면 totalBytes는 0.</param>
-        public static async Task DownloadZipAsync(string url, string destZipPath, long expectedSize, Action<string> log, Action<double, long, long> progress)
+        public static async Task DownloadZipAsync(string url, string destZipPath, long expectedSize, Action<string> log, Action<double, long, long> progress, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Directory.CreateDirectory(Path.GetDirectoryName(destZipPath)!);
 
             // 이미 파일이 있고 size가 일치하면 재다운로드 생략
@@ -162,7 +164,8 @@ namespace BravoGameLauncherGui
                 fallbackUrl,
                 destZipPath,
                 log,
-                progress);
+                progress,
+                cancellationToken);
 
             log($"[SUCCESS] ZIP 다운로드 완료: {destZipPath}");
         }
@@ -174,7 +177,7 @@ namespace BravoGameLauncherGui
             return Path.GetFileName(url);
         }
 
-        public static async Task<bool> VerifyZipAsync(string zipPath, long expectedSize, string expectedSha256, Action<string> log)
+        public static async Task<bool> VerifyZipAsync(string zipPath, long expectedSize, string expectedSha256, Action<string> log, CancellationToken cancellationToken = default)
         {
             if (!File.Exists(zipPath))
             {
@@ -189,7 +192,7 @@ namespace BravoGameLauncherGui
                 return false;
             }
 
-            string hash = await ComputeSha256Async(zipPath);
+            string hash = await ComputeSha256Async(zipPath, cancellationToken);
             if (!hash.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
             {
                 log($"[ERROR] SHA256 불일치.\n expected={expectedSha256}\n actual  ={hash}");
@@ -200,15 +203,22 @@ namespace BravoGameLauncherGui
             return true;
         }
 
-        private static async Task<string> ComputeSha256Async(string filePath)
+        private static async Task<string> ComputeSha256Async(string filePath, CancellationToken cancellationToken = default)
         {
             await using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, useAsync: true);
             using var sha = SHA256.Create();
-            var hash = await sha.ComputeHashAsync(fs);
+            var hash = await sha.ComputeHashAsync(fs, cancellationToken);
             return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
         }
 
-        public static async Task ExtractAndApplyAsync(string zipPath, string installRoot, Action<string> log)
+        /// <param name="cancellationToken">압축 해제(staging) 단계까지만 취소 가능. 취소 시 staging 폴더를 정리하고 기존 Engine 은 건드리지 않는다.</param>
+        /// <param name="onBeforeApply">기존 Engine 삭제·교체(취소 불가 구간) 직전에 호출 — UI 에서 취소 버튼을 비활성화하는 용도.</param>
+        public static async Task ExtractAndApplyAsync(
+            string zipPath,
+            string installRoot,
+            Action<string> log,
+            CancellationToken cancellationToken = default,
+            Action? onBeforeApply = null)
         {
             string staging = Path.Combine(installRoot, "_staging");
 
@@ -219,11 +229,23 @@ namespace BravoGameLauncherGui
             Directory.CreateDirectory(staging);
 
             log("[INFO] ZIP 압축 해제 시작 (.NET)");
-            ZipFile.ExtractToDirectory(zipPath, staging, overwriteFiles: true);
+            try
+            {
+                await ZipExtractor.ExtractToDirectoryAsync(zipPath, staging, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                try { Directory.Delete(staging, true); } catch { }
+                log("[INFO] 압축 해제 취소 → staging 폴더 삭제 (기존 Engine 유지)");
+                throw;
+            }
 
             string stagedEngine = Path.Combine(staging, "Engine");
             if (!Directory.Exists(stagedEngine))
                 throw new InvalidOperationException("압축 해제 결과에 Engine 폴더가 없습니다. (ZIP 구조 확인 필요)");
+
+            // 여기부터는 기존 Engine 을 지우고 교체하므로 취소 불가
+            onBeforeApply?.Invoke();
 
             // 기존 Engine 삭제
             string targetEngine = Path.Combine(installRoot, "Engine");

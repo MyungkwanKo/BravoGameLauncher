@@ -2132,6 +2132,7 @@ namespace BravoGameLauncherGui
             }
 
             SetGameStarterInteractionLocked(true);
+            var ct = BeginGameStarterCancelable();
 
             try
             {
@@ -2146,16 +2147,20 @@ namespace BravoGameLauncherGui
 
                 if (runClient && runDS)
                 {
-                    await _launcher.RunLocalWithDedicatedServerAsync(winZip, dsZip, useWindowed, ReportGameStarterProgress, clientArgs, dsArgs);
+                    await _launcher.RunLocalWithDedicatedServerAsync(winZip, dsZip, useWindowed, ReportGameStarterProgress, clientArgs, dsArgs, ct);
                 }
                 else if (runClient)
                 {
-                    await _launcher.RunLocalClientOnlyAsync(winZip, useWindowed, ReportGameStarterProgress, clientArgs);
+                    await _launcher.RunLocalClientOnlyAsync(winZip, useWindowed, ReportGameStarterProgress, clientArgs, ct);
                 }
                 else
                 {
-                    await _launcher.RunDedicatedServerAsync(dsZip, ReportGameStarterProgress, dsArgs);
+                    await _launcher.RunDedicatedServerAsync(dsZip, ReportGameStarterProgress, dsArgs, ct);
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                AppendLog("[INFO] 다운로드가 취소되어 게임 실행을 중단했습니다. (받던 파일은 삭제됨)");
             }
             catch (Exception ex)
             {
@@ -2169,6 +2174,7 @@ namespace BravoGameLauncherGui
             }
             finally
             {
+                EndGameStarterCancelable();
                 SetGameStarterInteractionLocked(false);
                 SetGameStarterProgress(false, 0, null);
             }
@@ -2204,6 +2210,7 @@ namespace BravoGameLauncherGui
             }
 
             SetGameStarterInteractionLocked(true);
+            var ct = BeginGameStarterCancelable();
 
             try
             {
@@ -2212,7 +2219,11 @@ namespace BravoGameLauncherGui
                     ? selected.DsFileName
                     : Path.GetFileNameWithoutExtension(winZip) + "_DS.zip";
 
-                await _launcher.PrepareBuildsOnlyAsync(winZip, dsZip, wantClient, wantDS, ReportGameStarterProgress);
+                await _launcher.PrepareBuildsOnlyAsync(winZip, dsZip, wantClient, wantDS, ReportGameStarterProgress, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                AppendLog("[INFO] 다운로드가 취소되었습니다. (받던 파일은 삭제됨)");
             }
             catch (Exception ex)
             {
@@ -2226,9 +2237,41 @@ namespace BravoGameLauncherGui
             }
             finally
             {
+                EndGameStarterCancelable();
                 SetGameStarterInteractionLocked(false);
                 SetGameStarterProgress(false, 0, null);
             }
+        }
+
+        /// <summary>GameStarter 다운로드/실행 준비 취소 토큰 생성 + 취소 버튼 표시.</summary>
+        private System.Threading.CancellationToken BeginGameStarterCancelable()
+        {
+            _gameDownloadCts?.Dispose();
+            _gameDownloadCts = new System.Threading.CancellationTokenSource();
+            if (BtnGameStarterCancel != null)
+            {
+                BtnGameStarterCancel.IsEnabled = true;
+                BtnGameStarterCancel.Visibility = Visibility.Visible;
+            }
+            return _gameDownloadCts.Token;
+        }
+
+        private void EndGameStarterCancelable()
+        {
+            _gameDownloadCts?.Dispose();
+            _gameDownloadCts = null;
+            if (BtnGameStarterCancel != null)
+                BtnGameStarterCancel.Visibility = Visibility.Collapsed;
+        }
+
+        private void BtnGameStarterCancel_Click(object sender, RoutedEventArgs e)
+        {
+            if (_gameDownloadCts == null) return;
+
+            AppendLog("[INFO] 다운로드 취소를 요청했습니다...");
+            BtnGameStarterCancel.IsEnabled = false;
+            SetGameStarterProgress(true, 0, "취소 중...");
+            try { _gameDownloadCts.Cancel(); } catch (ObjectDisposedException) { }
         }
 
         /// <summary>Engine 탭과 동일한 방식으로 GameStarter 진행율 표시.</summary>
@@ -2341,6 +2384,11 @@ namespace BravoGameLauncherGui
 
         private bool _engineSectionAutoStateApplied = false;
 
+        // Engine 다운로드/설치 취소용
+        private System.Threading.CancellationTokenSource? _engineCts;
+        // GameStarter(게임 빌드 다운로드·실행 준비) 취소용
+        private System.Threading.CancellationTokenSource? _gameDownloadCts;
+
         private async Task RefreshEngineStatusAsync()
         {
             try
@@ -2402,6 +2450,11 @@ namespace BravoGameLauncherGui
             if (_engineWorking) return;
             _engineWorking = true;
 
+            _engineCts = new System.Threading.CancellationTokenSource();
+            var ct = _engineCts.Token;
+            BtnEngineCancel.IsEnabled = true;
+            BtnEngineCancel.Visibility = Visibility.Visible;
+
             try
             {
                 if (_engineLatest == null)
@@ -2439,7 +2492,8 @@ namespace BravoGameLauncherGui
                         TxtEngineProgress.Text = unknownTotal
                             ? $"다운로드 … ({sz})"
                             : $"다운로드 {p:0}% ({sz})";
-                    });
+                    },
+                    cancellationToken: ct);
 
                 // 검증
                 TxtEngineProgress.Text = "무결성 검증 중...";
@@ -2449,7 +2503,8 @@ namespace BravoGameLauncherGui
                     zipPath,
                     _engineLatest.zip.size,
                     _engineLatest.zip.sha256,
-                    AppendSharedLog);
+                    AppendSharedLog,
+                    ct);
 
                 if (!ok)
                 {
@@ -2470,7 +2525,14 @@ namespace BravoGameLauncherGui
                 await InstalledBuildServices.ExtractAndApplyAsync(
                     zipPath: zipPath,
                     installRoot: installRoot,
-                    log: AppendSharedLog);
+                    log: AppendSharedLog,
+                    cancellationToken: ct,
+                    // 기존 Engine 삭제·교체 구간은 취소하면 설치가 깨지므로 취소 버튼을 비활성화
+                    onBeforeApply: () =>
+                    {
+                        BtnEngineCancel.IsEnabled = false;
+                        TxtEngineProgress.Text = "적용 중... (취소 불가)";
+                    });
 
                 // meta 갱신
                 InstalledBuildServices.SaveLocalMeta(installRoot, new InstalledBuildMeta
@@ -2493,6 +2555,11 @@ namespace BravoGameLauncherGui
 
                 await RefreshEngineStatusAsync();
             }
+            catch (OperationCanceledException)
+            {
+                AppendSharedLog("[INFO] 다운로드/설치가 취소되었습니다. (받던 파일은 삭제됨, 기존 설치 유지)");
+                TxtEngineProgress.Text = "취소됨";
+            }
             catch (Exception ex)
             {
                 AppendSharedLog($"[ERROR] 다운로드/설치 실패: {ex.Message}");
@@ -2500,11 +2567,25 @@ namespace BravoGameLauncherGui
             }
             finally
             {
+                _engineCts?.Dispose();
+                _engineCts = null;
+                BtnEngineCancel.Visibility = Visibility.Collapsed;
+
                 PbEngine.IsIndeterminate = false;
                 PbEngine.Value = 0;
                 _engineWorking = false;
                 BtnEngineDownloadInstall.IsEnabled = true;
             }
+        }
+
+        private void BtnEngineCancel_Click(object sender, RoutedEventArgs e)
+        {
+            if (_engineCts == null) return;
+
+            AppendSharedLog("[INFO] 다운로드/설치 취소를 요청했습니다...");
+            BtnEngineCancel.IsEnabled = false;
+            TxtEngineProgress.Text = "취소 중...";
+            try { _engineCts.Cancel(); } catch (ObjectDisposedException) { }
         }
 
         /// <summary>

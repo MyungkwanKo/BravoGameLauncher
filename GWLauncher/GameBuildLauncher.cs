@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Globalization;
 
@@ -128,7 +129,8 @@ namespace BravoGameLauncherGui
         public async Task RunDedicatedServerAsync(
             string dsZipFileName,
             Action<double, string?>? progress = null,
-            string? dsArgsOverride = null)
+            string? dsArgsOverride = null,
+            CancellationToken cancellationToken = default)
         {
             // ✅ v5: DS만 실행에서도 기존 DS가 떠 있으면 종료
             KillRunningDedicatedServer();
@@ -139,7 +141,8 @@ namespace BravoGameLauncherGui
                 return;
             }
 
-            string dsUnpackDir = await DownloadAndExtractWithProgressAsync(dsZipFileName, "DS", progress, 0, 100);
+            string dsUnpackDir = await DownloadAndExtractWithProgressAsync(dsZipFileName, "DS", progress, 0, 100, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             progress?.Invoke(-1, "DS 실행 중...");
             StartDedicatedServer(dsUnpackDir, dsArgsOverride);
         }
@@ -152,7 +155,8 @@ namespace BravoGameLauncherGui
             string dsZipFileName,
             bool wantClient,
             bool wantDS,
-            Action<double, string?>? progress = null)
+            Action<double, string?>? progress = null,
+            CancellationToken cancellationToken = default)
         {
             if (!wantClient && !wantDS)
             {
@@ -175,19 +179,19 @@ namespace BravoGameLauncherGui
             if (wantClient && wantDS)
             {
                 progress?.Invoke(-1, "Client 다운로드 준비...");
-                await DownloadAndExtractWithProgressAsync(clientZipFileName, "WIN", progress, 0, 50);
+                await DownloadAndExtractWithProgressAsync(clientZipFileName, "WIN", progress, 0, 50, cancellationToken);
                 progress?.Invoke(-1, "DS 다운로드 준비...");
-                await DownloadAndExtractWithProgressAsync(dsZipFileName, "DS", progress, 50, 100);
+                await DownloadAndExtractWithProgressAsync(dsZipFileName, "DS", progress, 50, 100, cancellationToken);
             }
             else if (wantClient)
             {
                 progress?.Invoke(-1, "Client 다운로드 준비...");
-                await DownloadAndExtractWithProgressAsync(clientZipFileName, "WIN", progress, 0, 100);
+                await DownloadAndExtractWithProgressAsync(clientZipFileName, "WIN", progress, 0, 100, cancellationToken);
             }
             else
             {
                 progress?.Invoke(-1, "DS 다운로드 준비...");
-                await DownloadAndExtractWithProgressAsync(dsZipFileName, "DS", progress, 0, 100);
+                await DownloadAndExtractWithProgressAsync(dsZipFileName, "DS", progress, 0, 100, cancellationToken);
             }
 
             progress?.Invoke(100, "다운로드·압축 해제 완료");
@@ -199,7 +203,8 @@ namespace BravoGameLauncherGui
             string clientZipFileName,
             bool useWindowed,
             Action<double, string?>? progress = null,
-            string? clientArgsOverride = null)
+            string? clientArgsOverride = null,
+            CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(clientZipFileName))
             {
@@ -209,7 +214,8 @@ namespace BravoGameLauncherGui
 
             _log("[INFO] Client만 실행: 다운로드/압축해제 시작");
             progress?.Invoke(-1, "Client 다운로드 준비...");
-            string clientUnpackDir = await DownloadAndExtractWithProgressAsync(clientZipFileName, "WIN", progress, 0, 100);
+            string clientUnpackDir = await DownloadAndExtractWithProgressAsync(clientZipFileName, "WIN", progress, 0, 100, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
 
             string? clientExePath = FindExecutable(clientUnpackDir, "GW.exe");
             if (string.IsNullOrWhiteSpace(clientExePath) || !File.Exists(clientExePath))
@@ -241,8 +247,11 @@ namespace BravoGameLauncherGui
             string platform,
             Action<double, string?>? progress,
             double progressStart,
-            double progressEnd)
+            double progressEnd,
+            CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (string.IsNullOrWhiteSpace(zipFileName))
                 throw new ArgumentException("zip 파일명이 비어 있습니다.", nameof(zipFileName));
 
@@ -311,7 +320,8 @@ namespace BravoGameLauncherGui
                                 -1,
                                 $"{platform} 다운로드 ({SizeLabel(readTotal, null)})");
                         }
-                    });
+                    },
+                    cancellationToken);
 
                 long readTotal = new FileInfo(zipPath).Length;
                 long effectiveTotal = (totalNullable is long t && t > 0) ? t : readTotal;
@@ -346,7 +356,17 @@ namespace BravoGameLauncherGui
 
             progress?.Invoke(-1, $"{platform} 압축 해제 중...");
             _log($"[INFO] ({platform}) ZIP 압축 해제 중...");
-            ZipFile.ExtractToDirectory(zipPath, unpackDir);
+            try
+            {
+                await ZipExtractor.ExtractToDirectoryAsync(zipPath, unpackDir, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                // 일부만 풀린 unpacked 는 다음 실행 때 "기존 unpacked 사용"으로 오인되므로 반드시 정리한다.
+                try { if (Directory.Exists(unpackDir)) Directory.Delete(unpackDir, recursive: true); } catch { }
+                _log($"[INFO] ({platform}) 압축 해제 취소 → 임시 unpacked 폴더 삭제");
+                throw;
+            }
             _log($"[INFO] ({platform}) 압축 해제 완료.");
             progress?.Invoke(progressEnd, $"{platform} 압축 해제 완료");
 
@@ -391,7 +411,8 @@ namespace BravoGameLauncherGui
             bool useWindowed,
             Action<double, string?>? progress = null,
             string? clientArgsOverride = null,
-            string? dsArgsOverride = null)
+            string? dsArgsOverride = null,
+            CancellationToken cancellationToken = default)
         {
             // ✅ 0) DS가 실행 중이면 먼저 종료 (압축해제/삭제 전에!)
             KillRunningDedicatedServer();
@@ -400,10 +421,11 @@ namespace BravoGameLauncherGui
             _log("[INFO] Local 실행: Client/DS 준비 시작");
 
             progress?.Invoke(-1, "Client 다운로드 준비...");
-            string clientUnpackDir = await DownloadAndExtractWithProgressAsync(clientZipFileName, "WIN", progress, 0, 50);
+            string clientUnpackDir = await DownloadAndExtractWithProgressAsync(clientZipFileName, "WIN", progress, 0, 50, cancellationToken);
 
             progress?.Invoke(-1, "DS 다운로드 준비...");
-            string dsUnpackDir = await DownloadAndExtractWithProgressAsync(dsZipFileName, "DS", progress, 50, 100);
+            string dsUnpackDir = await DownloadAndExtractWithProgressAsync(dsZipFileName, "DS", progress, 50, 100, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
 
             // 2) 실행 파일 탐색
             string? dsExePath = FindExecutable(dsUnpackDir, "GWServer.exe");

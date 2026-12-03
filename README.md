@@ -16,10 +16,21 @@
 | 런처 스타터 (`launcher.json`, 런처 ZIP) | `http://bravo-build.omnicraftlabs.co.kr/launcher/` | `Run_GWLauncher/Program.cs`, Jenkins `DOWNLOAD_BASE_URL` |
 
 ---
-## 🆕 v32 변경 사항 요약 (#PJTGW-3944)
+## 🆕 v32 변경 사항 요약 (#PJTGW-3949, #PJTGW-3944)
 
 ### ✅ 버전
 - 런처 버전 **v32 (예정)** — 배포 시 `LauncherVersionInfo.Version`을 32로 올린다. (코드 버전은 아직 31)
+
+### ✅ 다운로드 취소 기능 (#PJTGW-3949)
+- **Engine 탭**(`BtnEngineCancel`)·**GameStarter 탭**(`BtnGameStarterCancel`) 프로그레스바 옆에 **`취소` 버튼** 추가. 다운로드/설치가 진행 중일 때만 표시되고 끝나면 숨겨진다.
+- 취소 범위: **다운로드 · SHA256 무결성 검증 · 압축 해제**. GameStarter의 `다운로드`·`게임 실행` 모두 지원하며, 취소 시 게임은 실행하지 않고 중단한다. 에러 팝업 없이 로그(`[INFO] ... 취소되었습니다`)만 남긴다.
+- 취소 시 정리
+  - 받던 ZIP은 삭제한다(현재는 이어받기 미지원 — 이어받기는 후속 작업).
+  - 압축 해제 취소 시 일부만 풀린 `unpacked`(게임)/`_staging`(엔진) 폴더를 삭제한다. 남겨두면 다음 실행 때 "기존 unpacked 사용"으로 오인된다.
+  - 엔진은 **기존 Engine 삭제·교체 구간(`onBeforeApply`)부터 취소 불가** — 취소 버튼을 비활성화하고 "적용 중... (취소 불가)"를 표시한다. 그 이전 취소는 기존 설치를 건드리지 않는다.
+- `ZipExtractor`(신규): 압축 해제를 **백그라운드 스레드**에서 엔트리 단위로 취소 확인하며 수행(기존에는 UI 스레드에서 `ZipFile.ExtractToDirectory`를 호출해 해제 중 UI가 멈추고 취소가 불가능했다). zip-slip 경로 검증 포함. 용량이 큰 단일 파일은 그 파일 해제가 끝난 뒤 취소된다.
+- 시그니처: `GameBuildLauncher.Run*/PrepareBuildsOnlyAsync/DownloadAndExtractWithProgressAsync`, `InstalledBuildServices.DownloadZipAsync/VerifyZipAsync/ExtractAndApplyAsync`에 `CancellationToken` 인자 추가(기본값 있음).
+- ⚠️ **이어받기 미구현**: `.part` 임시 파일 + HTTP Range 방식으로 별도 진행 예정. 현재 런처가 강제 종료되면 반쯤 받은 `build.zip`이 정상 캐시로 취급되는 기존 문제도 `.part` 방식으로 함께 해결할 계획.
 
 ### ✅ Engine 탭 — 엔진 버전 하드코딩(UE5.6) 제거, 버전별 설치 (#PJTGW-3944)
 - **증상**: UE5.8 Installed Build가 `latest.json`(`engineVersion=UE5.8`)으로 배포돼도 런처가 UE5.6 고정값과 비교해 최신 정보를 `null` 처리 → 업데이트 대상으로 인식하지 못했다. (`[WARN] latest.json engineVersion(UE5.8) ≠ 선택 버전(UE5.6)`)
@@ -931,7 +942,8 @@ Run_GWLauncher는 이 파일을 기준으로 업데이트 수행.
 
 | 버전 | 날짜 | 변경 요약 |
 |------|------|-----------|
-| v32 | 2026-12-03 | Engine: **엔진 버전 UE5.6 하드코딩 제거** (#PJTGW-3944) — `latest.json` `engineVersion` 불일치 시 최신 정보를 `null` 처리해 UE5.8 배포가 인식되지 않던 문제 수정. 서버 값을 신뢰하고 설치 경로를 `GW_Engine\{engineVersion}`로 버전별 분리(공존), 서버 조회 실패·비정상 값이면 기존 활성 버전(기본 UE5.6) 유지, UnrealEditor 경로도 활성 버전 기준 동기화 (배포 시 `LauncherVersionInfo.Version` 32로 상향 필요) |
+| v32 | 2026-12-03 | **다운로드 취소 기능** (#PJTGW-3949) — Engine·GameStarter 프로그레스바 옆 `취소` 버튼, 다운로드·검증·압축 해제 취소 지원(취소 시 받던 ZIP·부분 해제 폴더 삭제, 엔진 Engine 교체 구간은 취소 불가), 압축 해제를 백그라운드(`ZipExtractor`)로 이동해 해제 중 UI 멈춤 해소 (이어받기는 후속 작업) |
+| v32 (엔진 버전 분리) | 2026-12-03 | Engine: **엔진 버전 UE5.6 하드코딩 제거** (#PJTGW-3944) — `latest.json` `engineVersion` 불일치 시 최신 정보를 `null` 처리해 UE5.8 배포가 인식되지 않던 문제 수정. 서버 값을 신뢰하고 설치 경로를 `GW_Engine\{engineVersion}`로 버전별 분리(공존), 서버 조회 실패·비정상 값이면 기존 활성 버전(기본 UE5.6) 유지, UnrealEditor 경로도 활성 버전 기준 동기화 (배포 시 `LauncherVersionInfo.Version` 32로 상향 필요) |
 | v31 | 2026-11-17 | GameStarter: 클라이언트/DS 실행 옵션 입력을 **팝업(`LaunchArgsWindow`)** 방식으로 변경 — 메인 화면의 옵션 텍스트 박스 제거, `실행 옵션 설정`·`Reset` 버튼으로 통합(Reset은 클라=빈 값, DS=기본값 복원). 팝업은 멀티라인 3줄 표시·자동 줄바꿈, 확인=저장/닫기=미저장, 입력값 가공 없이 그대로 사용(빈 값 허용, DS 빈 값이면 인자 없이 실행) |
 | v30 | 2026-08-28 | GameStarter: **크래시 로그 Slack 자동 전송** 버튼 추가 (#PJTGW-3099) — 선택 빌드의 `unpacked\GW\Saved\Crashes` 를 zip 압축 후 사내 릴레이(`CrashRelay`, 빌드 머신)로 업로드하면 릴레이가 Slack 채널에 파일+메시지 게시(봇 토큰은 서버에만 존재). 크래시 상황 입력 창(최대 100자, 미입력 시 확인 비활성, 취소 시 압축 안 함), 폴더 없음/용량 초과 가드, `CrashReport.txt` 동봉, 임시 zip 7일 자동 정리, 릴레이 실패 시 클립보드+딥링크 수동 폴백; `GameBuildLauncher.GetBuildDir`/`GetClientUnpackDir` public 헬퍼로 경로 규칙 공유 |
 | v29 | 2026-07-30 | 협업부서용 Coop 런처(`Coop/CoopLauncher`, `publish-coop-launcher.ps1`) 삭제 — 현재 미사용, 필요 시 향후 별도 런처로 재제작 예정 |
