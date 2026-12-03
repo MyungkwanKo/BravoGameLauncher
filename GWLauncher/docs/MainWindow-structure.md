@@ -157,6 +157,7 @@
 | `UpdateActiveEngineVersion(latest)` | 서버 latest.json의 engineVersion을 경로용으로 검증해 활성 버전(`_activeEngineVersion`)에 반영. 비었거나 경로 부적합이면 기존 값 유지 (#PJTGW-3944) |
 | `BtnEngineCancel_Click` / `_engineCts` | Engine 다운로드·검증·압축 해제 취소. 기존 Engine 교체 구간(`onBeforeApply`)부터는 취소 버튼 비활성화 (#PJTGW-3949) |
 | `BeginGameStarterCancelable()` / `EndGameStarterCancelable()` / `BtnGameStarterCancel_Click` | GameStarter 다운로드/실행 준비 취소 토큰(`_gameDownloadCts`) 생성·해제와 취소 버튼 표시/처리 (#PJTGW-3949) |
+| `DownloadWithFailover.DownloadToFileWithFailoverAsync` | `.part` 로 받고 완료 시 이름 변경, 취소·실패 시 `.part` 유지 후 Range/If-Range 이어받기 (#PJTGW-3949) |
 | `ApplyActiveInstallRoot()` | 활성 버전 기준 InstallRoot를 `TbEngineInstallRoot`·Editor exe 경로에 반영하고 반환 (#PJTGW-3944) |
 | `ApplyEngineBasePathToUi(string basePath)` | BasePath·InstallRoot 텍스트박스에 표시. |
 | `BtnEngineRefresh_Click` | Engine 탭 상태 수동 갱신. `RefreshEngineStatusAsync()` 호출. |

@@ -2160,7 +2160,7 @@ namespace BravoGameLauncherGui
             }
             catch (OperationCanceledException)
             {
-                AppendLog("[INFO] 다운로드가 취소되어 게임 실행을 중단했습니다. (받던 파일은 삭제됨)");
+                AppendLog("[INFO] 다운로드가 취소되어 게임 실행을 중단했습니다. (다시 다운로드하면 이어받기)");
             }
             catch (Exception ex)
             {
@@ -2223,7 +2223,7 @@ namespace BravoGameLauncherGui
             }
             catch (OperationCanceledException)
             {
-                AppendLog("[INFO] 다운로드가 취소되었습니다. (받던 파일은 삭제됨)");
+                AppendLog("[INFO] 다운로드가 취소되었습니다. (다시 다운로드하면 이어받기)");
             }
             catch (Exception ex)
             {
@@ -2508,7 +2508,9 @@ namespace BravoGameLauncherGui
 
                 if (!ok)
                 {
-                    TxtEngineProgress.Text = "검증 실패";
+                    // 손상된 ZIP 이 남아 있으면 다음 시도에서 "크기 일치 → 다운로드 생략"으로 같은 검증 실패가 반복되므로 삭제
+                    try { File.Delete(zipPath); } catch { }
+                    TxtEngineProgress.Text = "검증 실패 (다시 시도하면 처음부터 다운로드)";
                     return;
                 }
 
@@ -2557,7 +2559,7 @@ namespace BravoGameLauncherGui
             }
             catch (OperationCanceledException)
             {
-                AppendSharedLog("[INFO] 다운로드/설치가 취소되었습니다. (받던 파일은 삭제됨, 기존 설치 유지)");
+                AppendSharedLog("[INFO] 다운로드/설치가 취소되었습니다. (다시 다운로드하면 이어받기, 기존 설치 유지)");
                 TxtEngineProgress.Text = "취소됨";
             }
             catch (Exception ex)
@@ -2600,6 +2602,13 @@ namespace BravoGameLauncherGui
                     return;
 
                 string keepFileName = Path.GetFileName(keepZipPath);
+
+                // 이전 라벨의 이어받기 임시 파일(.zip.part / .zip.part.meta)도 함께 정리
+                foreach (var part in Directory.EnumerateFiles(installRoot, "*.zip.part*"))
+                {
+                    try { File.Delete(part); } catch { }
+                }
+
                 foreach (var zip in Directory.EnumerateFiles(installRoot, "*.zip"))
                 {
                     if (string.Equals(Path.GetFileName(zip), keepFileName, StringComparison.OrdinalIgnoreCase))
